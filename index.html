@@ -803,19 +803,19 @@
       </div>
       <div style="display:flex;align-items:center;gap:10px;margin-left:8px;padding-left:8px;border-left:1px solid var(--border);">
         <label style="display:flex;align-items:center;gap:5px;font-size:9px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;cursor:pointer;flex-shrink:0;">
-          <input type="checkbox" id="useDepthCheck" onchange="anDepthUpdate()" style="accent-color:var(--accent);width:12px;height:12px;">
+          <input type="checkbox" id="useDepthCheck" checked onchange="anDepthUpdate()" style="accent-color:var(--accent);width:12px;height:12px;">
           Depth
         </label>
         <div style="display:flex;flex-direction:column;gap:5px;">
           <div style="display:flex;align-items:center;gap:6px;">
             <span style="font-size:8px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;min-width:40px;">Strength</span>
-            <input type="range" class="an-range" id="slDepthStr" min="0" max="200" value="100" style="width:70px;" oninput="anDepthUpdate()">
-            <span id="valDepthStr" style="font-size:9px;color:var(--text);min-width:28px;">1.0×</span>
+            <input type="range" class="an-range" id="slDepthStr" min="0" max="200" value="50" style="width:70px;" oninput="anDepthUpdate()">
+            <span id="valDepthStr" style="font-size:9px;color:var(--text);min-width:28px;">0.5×</span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
             <span style="font-size:8px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;min-width:40px;">Blur</span>
-            <input type="range" class="an-range" id="slDepthBlur" min="0" max="40" value="0" style="width:70px;" oninput="anDepthUpdate()">
-            <span id="valDepthBlur" style="font-size:9px;color:var(--text);min-width:28px;">0px</span>
+            <input type="range" class="an-range" id="slDepthBlur" min="0" max="40" value="6" style="width:70px;" oninput="anDepthUpdate()">
+            <span id="valDepthBlur" style="font-size:9px;color:var(--text);min-width:28px;">6px</span>
           </div>
         </div>
       </div>
@@ -2587,26 +2587,37 @@ function renderDeformedFrame(t) {
   const useDepth = document.getElementById('useDepthCheck')?.checked && depthOffCanvas;
   let depthData = null;
   if (useDepth) {
+    // the depth map as laid on the canvas (outside it, depth is 0), read the way the game's shader reads it:
+    // with blur, the mean of a 3x3 grid of taps spaced blurPx apart
+    const tmp = document.createElement('canvas');
+    tmp.width = tmp.height = SIZE;
+    const tc = tmp.getContext('2d');
+    tc.drawImage(depthOffCanvas, depthOffset.x, depthOffset.y);
+    depthData = tc.getImageData(0, 0, SIZE, SIZE);
     const blurPx = parseInt(document.getElementById('slDepthBlur')?.value || 0);
     if (blurPx > 0) {
-      // Render depth into a temp canvas with CSS blur, read back pixels
-      const tmp = document.createElement('canvas');
-      tmp.width = tmp.height = SIZE;
-      const tc = tmp.getContext('2d');
-      tc.filter = `blur(${blurPx}px)`;
-      tc.drawImage(depthOffCanvas, depthOffset.x, depthOffset.y);
-      tc.filter = 'none';
-      depthData = tc.getImageData(0, 0, SIZE, SIZE);
-    } else {
-      const dctx = depthOffCanvas.getContext('2d');
-      const tmp2 = document.createElement('canvas');
-      tmp2.width = tmp2.height = SIZE;
-      const tc2 = tmp2.getContext('2d');
-      tc2.drawImage(depthOffCanvas, depthOffset.x, depthOffset.y);
-      depthData = tc2.getImageData(0, 0, SIZE, SIZE);
+      const src = depthData.data, out = new Uint8ClampedArray(src.length);
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          let sum = 0;
+          for (let j = -1; j <= 1; j++) {
+            const yy = y + j * blurPx;
+            if (yy < 0 || yy >= SIZE) continue;
+            for (let i = -1; i <= 1; i++) {
+              const xx = x + i * blurPx;
+              if (xx < 0 || xx >= SIZE) continue;
+              sum += src[(yy * SIZE + xx) * 4];
+            }
+          }
+          const o = (y * SIZE + x) * 4;
+          out[o] = out[o + 1] = out[o + 2] = sum / 9;
+          out[o + 3] = 255;
+        }
+      }
+      depthData = new ImageData(out, SIZE, SIZE);
     }
   }
-  const depthStrength = parseFloat(document.getElementById('slDepthStr')?.value || 100) / 100;
+  const depthStrength = parseFloat(document.getElementById('slDepthStr')?.value || 50) / 100;
 
   // Camera displacement
   const { cdx: camDx, cdy: camDy } = computeCameraDisplacement(t);
